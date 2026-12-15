@@ -1,0 +1,32 @@
+name: agent
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: agent
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install telethon requests
+      - run: timeout 345m python agent.py || [ $? -eq 124 ]
+        env:
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          AIPIPE_TOKEN: ${{ secrets.AIPIPE_TOKEN }}
+          AUTO_SUBMIT: "true"
+          SKIP: participation-2
+          GROUP: TDS P2 Team
+          QUIET: "true"
+          NOTES: Never give away or split my marks. Ask me first.
