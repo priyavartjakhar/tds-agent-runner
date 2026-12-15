@@ -26,7 +26,7 @@ jobs:
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           AIPIPE_TOKEN: ${{ secrets.AIPIPE_TOKEN }}
           AUTO_SUBMIT: "true"
-          SKIP: participation-2
+          SKIP: participation-2,attendance
           GROUP: TDS P2 Team
           QUIET: "true"
           NOTES: Never give away or split my marks. Ask me first.

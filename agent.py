@@ -74,7 +74,7 @@ def blocked(text):
     secrets = [os.getenv(k) for k in ("AIPIPE_TOKEN", "TELEGRAM_API_HASH", "TG_SESSION")]
     if any(s and s in text for s in secrets):
         return "Refused: contains a secret."
-    if any(s in text for s in SKIP):
+    if any(s.lower() in text.lower() for s in SKIP):
         return "Refused: protected question."
     if text.startswith("/") and not text.startswith(("/answer ", "/test_agent ")):
         return "Refused: command not allowed."
@@ -136,7 +136,7 @@ async def solve(client, group, task):
     text = task.raw_text
     found = re.search(r"/answer\s+([\w.-]+)", text)
     qid = found.group(1) if found else hashlib.sha1(text.encode()).hexdigest()[:8]
-    if any(s in text for s in SKIP):
+    if any(s.lower() in text.lower() for s in SKIP):
         return
     notes_path = os.path.join(HERE, "notes.md")
     notes = open(notes_path).read() if os.path.exists(notes_path) else os.getenv("NOTES", "none")
@@ -171,6 +171,8 @@ async def open_new(msg):
     labels = [b.text for r in (msg.buttons or []) for b in r]
     for block in msg.raw_text.split("\n\n"):
         name = block.strip().split("\n")[0].split(" · ")[0]
+        if any(s.replace("-", " ").lower() in name.lower().replace("-", " ") for s in SKIP):
+            continue
         key = f"{datetime.datetime.now(IST):%F} {name}"
         if "Not attempted" in block and "Open " + name in labels and key not in seen:
             seen.add(key)
