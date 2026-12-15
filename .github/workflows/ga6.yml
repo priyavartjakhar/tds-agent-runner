@@ -1,0 +1,35 @@
+name: ga6
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ga6
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright requests
+          playwright install chromium
+      - run: python ga6.py check
+        env:
+          GA6_STORAGE_STATE: ${{ secrets.GA6_STORAGE_STATE }}
+          GITHUB_TOKEN: ${{ secrets.GA6_GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ secrets.GA6_GITHUB_REPO }}
+          AIPIPE_TOKEN: ${{ secrets.AIPIPE_TOKEN }}
+      - run: timeout 345m python ga6.py || [ $? -eq 124 ]
+        env:
+          GA6_STORAGE_STATE: ${{ secrets.GA6_STORAGE_STATE }}
+          GITHUB_TOKEN: ${{ secrets.GA6_GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ secrets.GA6_GITHUB_REPO }}
+          AIPIPE_TOKEN: ${{ secrets.AIPIPE_TOKEN }}
