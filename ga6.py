@@ -12,12 +12,15 @@ if os.path.exists(env_path):
             k, v = row.strip().split("=", 1)
             os.environ.setdefault(k.strip(), v.strip())
 URL = os.getenv("GA6_URL", "https://exam.sanand.workers.dev/tds-2026-09-ga6")
-HOOK = """window.__drawn=new Set();const f=CanvasRenderingContext2D.prototype.fillText;
-CanvasRenderingContext2D.prototype.fillText=function(t,...a){window.__drawn.add(String(t));
-return f.call(this,t,...a)};"""
+HOOK = """window.__drawn=new Set();
+for(const m of ['fillText','strokeText']){
+  const f=CanvasRenderingContext2D.prototype[m];
+  CanvasRenderingContext2D.prototype[m]=function(t,...a){window.__drawn.add(String(t));return f.call(this,t,...a)};
+}"""
 TEXT = """() => [document.body.innerText,
- ...[...document.querySelectorAll('svg title')].map(e => e.textContent),
+ ...[...document.querySelectorAll('svg title, svg text')].map(e => e.textContent),
  ...[...document.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label')),
+ ...[...document.querySelectorAll('[title]')].map(e => e.getAttribute('title')),
  ...(window.__drawn || [])].join('\\n')"""
 
 
@@ -71,9 +74,10 @@ def collect(context, page):
         tab.wait_for_timeout(500)
         b = max((s.bounding_box() for s in tab.locator("svg, canvas").all()
                  if s.bounding_box()), key=lambda s: s["width"] * s["height"])
-        for fy in (0.15, 0.4, 0.65, 0.85, 0.96):
-            for i in range(150):
-                tab.mouse.move(b["x"] + b["width"] * i / 149, b["y"] + b["height"] * fy)
+        for fy in (0.15, 0.30, 0.45, 0.60, 0.72, 0.82, 0.90):
+            for i in range(60):
+                tab.mouse.move(b["x"] + b["width"] * i / 59, b["y"] + b["height"] * fy)
+                tab.wait_for_timeout(20)
                 for line in lines(tab):
                     if line not in start:
                         hover[line] = 1
@@ -141,9 +145,10 @@ def solve(context, page):
         card(page).get_by_role("button", name="Check", exact=True).click()
         page.wait_for_timeout(25000)
         result = card(page).inner_text()
-        notify(f"Attempt {attempt + 1}: best score {best(result)}")
+        notify(f"Attempt {attempt + 1}: best score {best(result)} | hover lines: {len(evidence.splitlines())}")
         if best(result) >= 1 or "No chart currently available" in result:
             break
+        print("Grader feedback:", result[-500:].replace("\n", " | "), flush=True)
         feedback = "\nYOUR LAST ANSWER WAS NOT FULL MARKS. GRADER SAYS:\n" + result[-2000:]
         question = result
     if best(card(page).inner_text()) > start:
