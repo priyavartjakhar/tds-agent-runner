@@ -66,6 +66,42 @@ def collect(context, page):
     tab.goto(requests.compat.urljoin(page.url, href) if href else page.url)
     tab.wait_for_timeout(4000)
     start, hover = lines(tab), {}
+    def record_diff(prefix=""):
+        for line in lines(tab):
+            if line not in start:
+                key = f"{prefix}{line}" if prefix else line
+                hover[key] = 1
+
+    def click_controls(prefix=""):
+        for btn in tab.locator("button, [role='button'], [role='tab']").all():
+            try:
+                label = (btn.inner_text() or "").strip()
+                if not label or len(label) > 30:
+                    continue
+                if re.search(r"logout|sign|save|check|submit|close|menu|theme", label, re.I):
+                    continue
+                if btn.is_visible():
+                    btn.click(timeout=1500)
+                    tab.wait_for_timeout(150)
+                    record_diff(f"[{prefix}{label}] ")
+            except Exception:
+                pass
+
+    click_controls()
+    for sel in tab.locator("select").all():
+        try:
+            opts = [o.get_attribute("value") or o.inner_text() for o in sel.locator("option").all()]
+            for opt in opts:
+                try:
+                    sel.select_option(opt, timeout=1500)
+                    tab.wait_for_timeout(200)
+                    record_diff(f"[{opt}] ")
+                    click_controls(f"{opt} | ")
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
     shapes = [s.bounding_box() for s in tab.locator("svg, canvas").all()]
     shapes = [b for b in shapes if b and b["width"] > 200]
     if shapes:
@@ -78,13 +114,11 @@ def collect(context, page):
             for i in range(60):
                 tab.mouse.move(b["x"] + b["width"] * i / 59, b["y"] + b["height"] * fy)
                 tab.wait_for_timeout(20)
-                for line in lines(tab):
-                    if line not in start:
-                        hover[line] = 1
+                record_diff()
     shot = base64.b64encode(tab.screenshot(full_page=True)).decode()
     evidence = ("PAGE TEXT:\n" + "\n".join(start)[:8000] +
-                "\nHOVER TEXT (most reliable):\n" + "\n".join(hover)[:20000] +
-                "\nNETWORK (may contain decoys):\n" + "\n".join(data)[:20000])
+                "\nINTERACTIVE / HOVER TEXT (most reliable):\n" + "\n".join(hover)[:25000] +
+                "\nNETWORK (may contain decoys):\n" + "\n".join(data)[:15000])
     tab.close()
     return evidence, shot
 
@@ -131,12 +165,13 @@ def solve(context, page):
             "Solve this graded chart question exactly as its instructions say. "
             f"My public GitHub repo is {os.environ['GITHUB_REPO']}. Return JSON: "
             '{"files": {"filename": "full text"}, "submit": "link to submit, with {SHA} '
-            'where the commit hash goes"}. Never invent a value. If a file needs the '
-            "extraction code, write {CODE} there.\nQUESTION:\n" + question +
+            'where the commit hash goes"}. Never invent a value. Put {CODE} ONLY in '
+            "extract.txt if extraction code is needed; never put {CODE} inside report.json.\nQUESTION:\n" + question +
             "\n" + evidence + feedback, shot)
         files = {n: t if isinstance(t, str) else json.dumps(t, indent=2)
                  for n, t in reply["files"].items()}
-        files = {n: t.replace("{CODE}", code) for n, t in files.items()}
+        files = {n: (t if n == "report.json" else t.replace("{CODE}", code)) for n, t in files.items()}
+        print("Submitting report.json:", files.get("report.json", "")[:300], flush=True)
         for secret in (os.environ["GITHUB_TOKEN"], os.environ["AIPIPE_TOKEN"]):
             assert not any(secret in t for t in files.values()), "secret in files"
         link = reply["submit"].replace("{SHA}", publish(files))
