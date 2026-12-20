@@ -65,12 +65,21 @@ def collect(context, page):
     tab.add_init_script(HOOK)
     tab.goto(requests.compat.urljoin(page.url, href) if href else page.url)
     tab.wait_for_timeout(4000)
-    start, hover = lines(tab), {}
+    start, hover, shots = lines(tab), {}, []
+    def snap(label):
+        if len(shots) < 18:
+            img = tab.screenshot(type="jpeg", quality=85)
+            shots.append((label, base64.b64encode(img).decode()))
+
     def record_diff(prefix=""):
+        changed = False
         for line in lines(tab):
             if line not in start:
                 key = f"{prefix}{line}" if prefix else line
-                hover[key] = 1
+                if key not in hover:
+                    hover[key] = 1
+                    changed = True
+        return changed
 
     def click_controls(prefix=""):
         for btn in tab.locator("button, [role='button'], [role='tab']").all():
@@ -82,8 +91,11 @@ def collect(context, page):
                     continue
                 if btn.is_visible():
                     btn.click(timeout=1500)
-                    tab.wait_for_timeout(150)
-                    record_diff(f"[{prefix}{label}] ")
+                    tab.wait_for_timeout(200)
+                    tag = f"{prefix}{label}"
+                    changed = record_diff(f"[{tag}] ")
+                    if changed or re.search(r"\bD\d+\b|day|week|point", label, re.I):
+                        snap(tag)
             except Exception:
                 pass
 
@@ -94,8 +106,9 @@ def collect(context, page):
             for opt in opts:
                 try:
                     sel.select_option(opt, timeout=1500)
-                    tab.wait_for_timeout(200)
+                    tab.wait_for_timeout(250)
                     record_diff(f"[{opt}] ")
+                    snap(f"select:{opt}")
                     click_controls(f"{opt} | ")
                 except Exception:
                     pass
@@ -116,22 +129,26 @@ def collect(context, page):
                 tab.wait_for_timeout(20)
                 record_diff()
     shot = base64.b64encode(tab.screenshot(full_page=True)).decode()
+    shots.append(("final_full_page", shot))
     evidence = ("PAGE TEXT:\n" + "\n".join(start)[:8000] +
                 "\nINTERACTIVE / HOVER TEXT (most reliable):\n" + "\n".join(hover)[:25000] +
                 "\nNETWORK (may contain decoys):\n" + "\n".join(data)[:15000])
     tab.close()
-    return evidence, shot
+    return evidence, shots
 
 
-def ask(prompt, shot):
+def ask(prompt, shots):
+    content = [{"type": "text", "text": prompt}]
+    for label, b64 in shots:
+        mime = "image/png" if label == "final_full_page" else "image/jpeg"
+        content.append({"type": "text", "text": f"Screenshot ({label}):"})
+        content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
     r = requests.post(
         "https://aipipe.org/openai/v1/chat/completions",
         headers={"Authorization": "Bearer " + os.environ["AIPIPE_TOKEN"]},
         json={"model": os.getenv("GA6_MODEL", "gpt-4.1"),
               "response_format": {"type": "json_object"},
-              "messages": [{"role": "user", "content": [
-                  {"type": "text", "text": prompt},
-                  {"type": "image_url", "image_url": {"url": "data:image/png;base64," + shot}}]}]},
+              "messages": [{"role": "user", "content": content}]},
         timeout=180)
     r.raise_for_status()
     return json.loads(r.json()["choices"][0]["message"]["content"])
@@ -157,7 +174,7 @@ def solve(context, page):
     notify("Chart is OPEN. Working on it.")
     start = best(card(page).inner_text())
     question = card(page).inner_text()
-    evidence, shot = collect(context, page)
+    evidence, shots = collect(context, page)
     code = open(__file__).read()
     feedback = ""
     for attempt in range(4):
@@ -165,9 +182,10 @@ def solve(context, page):
             "Solve this graded chart question exactly as its instructions say. "
             f"My public GitHub repo is {os.environ['GITHUB_REPO']}. Return JSON: "
             '{"files": {"filename": "full text"}, "submit": "link to submit, with {SHA} '
-            'where the commit hash goes"}. Never invent a value. Put {CODE} ONLY in '
+            'where the commit hash goes"}. Read exact values from the screenshots (including '
+            "any value shown as an image) and never invent or round a value. Put {CODE} ONLY in "
             "extract.txt if extraction code is needed; never put {CODE} inside report.json.\nQUESTION:\n" + question +
-            "\n" + evidence + feedback, shot)
+            "\n" + evidence + feedback, shots)
         files = {n: t if isinstance(t, str) else json.dumps(t, indent=2)
                  for n, t in reply["files"].items()}
         files = {n: (t if n == "report.json" else t.replace("{CODE}", code)) for n, t in files.items()}
