@@ -19,7 +19,8 @@ IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 seen, sent_count = set(), {}
 
 SYSTEM = """You are a student's agent for tasks sent by a course Telegram bot.
-If the bot message is not a new task (receipt, result, menu), reply DONE and use no tools.
+If the bot message is not a new task (receipt, result, menu, 'Open a question from Games'),
+stop immediately WITHOUT calling any tools (never call submit with 'DONE').
 Otherwise solve it with the tools. Use run_shell for any calculation, hash, code, Git or
 web request; never guess a computed value. Follow the required answer format exactly.
 If a message has an 'Open ...' button or says 'Open a question from Games before sending an answer',
@@ -80,6 +81,8 @@ def blocked(text):
     secrets = [os.getenv(k) for k in ("AIPIPE_TOKEN", "TELEGRAM_API_HASH", "TG_SESSION")]
     if any(s and s in text for s in secrets):
         return "Refused: contains a secret."
+    if text.strip().upper() in ("DONE", "NO_TOOL", "NONE", "N/A"):
+        return "Refused: not a real answer."
     if any(s.lower() in text.lower() for s in SKIP):
         return "Refused: protected question."
     if text.startswith("/") and not text.startswith(("/answer ", "/answer@", "/open@", "/test_agent ")):
@@ -181,13 +184,18 @@ async def solve(client, group, task):
 async def open_new(msg):
     labels = [b.text for r in (msg.buttons or []) for b in r]
     for block in msg.raw_text.split("\n\n"):
-        name = block.strip().split("\n")[0].split(" · ")[0]
+        name = block.strip().split("\n")[0].split(" · ")[0].strip()
         if any(s.replace("-", " ").lower() in name.lower().replace("-", " ") for s in SKIP):
             continue
-        key = f"{datetime.datetime.now(IST):%F} {name}"
-        if "Not attempted" in block and "Open " + name in labels and key not in seen:
+        btn = next((l for l in labels if l.startswith("Open ") and name.lower() in l.lower()), None)
+        if not btn:
+            continue
+        already_done = any(w in block for w in ("Completed", "Solved", "Closed")) or bool(re.search(r"\b1\s*/\s*1\b", block))
+        needs_try = ("Not attempted" in block) or (not already_done and "tries left" in block)
+        key = f"{datetime.datetime.now(IST):%F} {btn}"
+        if needs_try and key not in seen:
             seen.add(key)
-            await msg.click(text="Open " + name)
+            await msg.click(text=btn)
             await asyncio.sleep(5)
 
 
